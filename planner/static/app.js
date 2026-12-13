@@ -73,7 +73,9 @@ function renderProposal(plan) {
   }));
   const messages = {
     pending: "Предложение прошло проверку и ждёт подтверждения.",
-    stale: "Данные изменились. Проверьте актуальные задачи и подготовьте новое предложение.",
+    stale: plan.replan_run_id
+      ? "Данные изменились. Агент готовит новое предложение по актуальным задачам."
+      : "Данные изменились. Проверьте актуальные задачи и подготовьте новое предложение.",
     rejected: "Предложение отклонено.",
     applied: "Записано, сверка не завершена. Повторите сверку.",
     verified: "План сохранён. Повторное чтение SQLite подтвердило интервалы задач и фиксированные события.",
@@ -274,6 +276,9 @@ async function decide(action) {
     const result = await response.json();
     await loadDay(day);
     renderProposal(result);
+    if (result.replan_run_id && snapshot?.day === day) {
+      void loadRuns(day, result.replan_run_id, true);
+    }
   } catch {
     setStatus(decisionStatus, "Не удалось получить ответ сервера. Повторите запрос для уточнения статуса.", true);
   } finally {

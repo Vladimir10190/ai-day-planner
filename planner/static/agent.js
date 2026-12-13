@@ -90,7 +90,11 @@ async function loadRuns(day, preferredId, newRun = false) {
     if (view !== runView) return;
     agentReady = data.ready;
     startAgent.disabled = !agentReady;
-    setStatus(agentConfig, agentReady ? "" : "Для запуска укажите LLM_API_KEY в .env и перезапустите сервер.");
+    if (data.demo) {
+      setStatus(agentConfig, "Учебная демонстрация · тестовый клиент без внешнего API");
+    } else {
+      setStatus(agentConfig, agentReady ? "" : "Для запуска укажите LLM_API_KEY в .env и перезапустите сервер.");
+    }
     agentHistory.hidden = !data.runs.length;
     agentRuns.replaceChildren(...data.runs.map(run => {
       const option = label("option", runOption(run));

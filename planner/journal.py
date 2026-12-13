@@ -78,3 +78,17 @@ class RunJournal:
     def for_proposal(self, plan_id):
         with self.store.connect() as connection:
             return connection.execute("SELECT id, steps FROM agent_runs WHERE proposal_id = ?", (plan_id,)).fetchone()
+
+    def queue_replan(self, plan_id):
+        with self.store.connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            queued = connection.execute("SELECT run_id FROM stale_replans WHERE proposal_id = ?", (plan_id,)).fetchone()
+            if queued:
+                return queued["run_id"], None
+            original = connection.execute("SELECT day, goal FROM agent_runs WHERE proposal_id = ?", (plan_id,)).fetchone()
+            if original is None:
+                return None, None
+            # Reuse the original goal. The agent obtains a fresh snapshot for every new run.
+            run_id = self.insert_run(connection, original["day"], original["goal"])
+            connection.execute("INSERT INTO stale_replans (proposal_id, run_id) VALUES (?, ?)", (plan_id, run_id))
+            return run_id, dict(original)

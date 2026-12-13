@@ -75,6 +75,10 @@ CREATE TABLE IF NOT EXISTS agent_runs (
     proposal_id INTEGER UNIQUE REFERENCES proposals(id)
 );
 CREATE INDEX IF NOT EXISTS agent_runs_day ON agent_runs(day, id);
+CREATE TABLE IF NOT EXISTS stale_replans (
+    proposal_id INTEGER PRIMARY KEY REFERENCES proposals(id),
+    run_id INTEGER NOT NULL UNIQUE REFERENCES agent_runs(id)
+);
 CREATE TABLE IF NOT EXISTS agent_log (
     id INTEGER PRIMARY KEY,
     run_id INTEGER NOT NULL REFERENCES agent_runs(id),
