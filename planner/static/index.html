@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>План дня</title>
+  <link rel="stylesheet" href="/static/styles.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <main>
+    <header class="page-header">
+      <h1>План дня</h1>
+      <label class="date-picker">Выбранный день
+        <input id="day" type="date" required disabled>
+      </label>
+    </header>
+
+    <div class="panels">
+      <section aria-labelledby="tasks-heading">
+        <header class="panel-header"><h2 id="tasks-heading">Задачи</h2></header>
+        <ul id="tasks" class="task-list" aria-label="Задачи выбранного дня"></ul>
+        <form id="task-form">
+          <h3>Добавить задачу</h3>
+          <fieldset id="task-fields" disabled>
+            <label class="task-name">Название
+              <input name="title" type="text" maxlength="160" required>
+            </label>
+            <label>Длительность, мин
+              <input name="duration_minutes" type="number" min="1" max="1440" step="1" required>
+            </label>
+            <label>Приоритет
+              <select name="priority">
+                <option value="urgent">Срочный</option>
+                <option value="high">Высокий</option>
+                <option value="normal" selected>Обычный</option>
+                <option value="low">Низкий</option>
+              </select>
+            </label>
+            <label>Срок до
+              <input name="due_time" type="time" required>
+            </label>
+            <button type="submit">Добавить</button>
+          </fieldset>
+          <p id="form-status" class="status" role="status"></p>
+        </form>
+      </section>
+
+      <section aria-labelledby="calendar-heading">
+        <header class="panel-header">
+          <h2 id="calendar-heading">Календарь</h2>
+          <p>09:00–18:00 · московское время</p>
+        </header>
+        <ul id="events" class="event-list" aria-label="Занятые интервалы выбранного дня"></ul>
+      </section>
+    </div>
+    <p id="page-status" class="status" role="status"></p>
+  </main>
+</body>
+</html>
