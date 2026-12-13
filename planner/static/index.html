@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="/static/styles.css">
   <script src="/static/app.js" defer></script>
   <script src="/static/agent.js" defer></script>
+  <script src="/static/schedule.js" defer></script>
 </head>
 <body>
   <main>
@@ -70,6 +71,20 @@
         <p id="agent-state" class="status" role="status"></p>
         <ol id="agent-log"></ol>
       </div>
+    </section>
+    <section class="plan-panel" aria-labelledby="schedule-heading">
+      <header class="panel-header">
+        <h2 id="schedule-heading">Проверка по расписанию</h2>
+        <p id="schedule-help">Агент проверит выбранный день в назначенное время. Для запуска оставьте сервер включённым.</p>
+      </header>
+      <form id="schedule-form" aria-describedby="schedule-help">
+        <label>Дата и время запуска
+          <input id="schedule-time" type="datetime-local" step="1" required disabled>
+        </label>
+        <button type="submit" disabled>Назначить проверку</button>
+        <p id="schedule-status" class="status" role="status"></p>
+      </form>
+      <ul id="scheduled-checks" aria-label="Назначенные проверки"></ul>
     </section>
     <section class="plan-panel" aria-labelledby="plan-heading">
       <header class="panel-header">

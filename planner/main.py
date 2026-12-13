@@ -1,3 +1,4 @@
+import asyncio
 from contextlib import asynccontextmanager
 from datetime import date
 import os
@@ -7,13 +8,14 @@ from typing import Annotated, Literal
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import BaseModel, Field, NaiveDatetime, StringConstraints
 
 from planner.agent import DayAgent
 from planner.config import Settings
 from planner.journal import RunJournal
 from planner.llm import ChatClient
 from planner.plans import ClockTime, PlanError, PlanInput, PlanService
+from planner.scheduler import CheckScheduler, ScheduleError
 from planner.storage import PlannerStore
 
 
@@ -24,6 +26,7 @@ store = PlannerStore(Path(os.getenv("PLANNER_DB_PATH", str(PROJECT_DIR / "data" 
 plans = PlanService(store)
 journal = RunJournal(store)
 agent = DayAgent(store, plans, journal, ChatClient(settings), settings.llm_max_steps)
+scheduler = CheckScheduler(store, plans, journal, agent)
 
 
 class TaskInput(BaseModel):
@@ -39,11 +42,22 @@ class RunInput(BaseModel):
     goal: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)]
 
 
+class CheckInput(BaseModel):
+    day: date
+    starts_at: NaiveDatetime
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     store.initialize()
     journal.recover()
-    yield
+    stop = asyncio.Event()
+    worker = asyncio.create_task(scheduler.serve(stop))
+    try:
+        yield
+    finally:
+        stop.set()
+        await worker
 
 
 app = FastAPI(title="План дня", lifespan=lifespan)
@@ -105,3 +119,17 @@ def read_run(run_id: int):
     if result is None:
         raise HTTPException(status_code=404, detail="Запуск не найден.")
     return result
+
+
+@app.get("/api/scheduled-checks")
+def list_scheduled_checks(day: date):
+    return scheduler.list_for_day(day)
+
+
+@app.post("/api/scheduled-checks", status_code=201)
+def schedule_check(check: CheckInput):
+    try:
+        return scheduler.schedule(check.day, check.starts_at)
+    except ScheduleError as error:
+        code = 409 if error.code == "no_verified_plan" else 422
+        raise HTTPException(status_code=code, detail=error.code) from error

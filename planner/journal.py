@@ -9,8 +9,12 @@ class RunJournal:
 
     def create(self, day, goal):
         with self.store.connect() as connection:
-            row = connection.execute("INSERT INTO agent_runs (day, goal) VALUES (?, ?)", (day.isoformat(), goal))
-            return row.lastrowid
+            return self.insert_run(connection, day.isoformat(), goal)
+
+    @staticmethod
+    def insert_run(connection, day, goal):
+        row = connection.execute("INSERT INTO agent_runs (day, goal) VALUES (?, ?)", (day, goal))
+        return row.lastrowid
 
     def claim(self, run_id):
         with self.store.connect() as connection:
@@ -50,13 +54,17 @@ class RunJournal:
     def list_for_day(self, day):
         with self.store.connect() as connection:
             return [dict(row) for row in connection.execute(
-                "SELECT * FROM agent_runs WHERE day = ? ORDER BY id DESC", (day.isoformat(),)
+                "SELECT a.*, s.id AS scheduled_check_id FROM agent_runs a "
+                "LEFT JOIN scheduled_checks s ON s.run_id = a.id WHERE a.day = ? ORDER BY a.id DESC", (day.isoformat(),)
             )]
 
     def get(self, run_id):
         with self.store.connect() as connection:
             connection.execute("BEGIN")
-            row = connection.execute("SELECT * FROM agent_runs WHERE id = ?", (run_id,)).fetchone()
+            row = connection.execute(
+                "SELECT a.*, s.id AS scheduled_check_id FROM agent_runs a LEFT JOIN scheduled_checks s ON s.run_id = a.id "
+                "WHERE a.id = ?", (run_id,)
+            ).fetchone()
             if row is None:
                 return None
             result = dict(row)

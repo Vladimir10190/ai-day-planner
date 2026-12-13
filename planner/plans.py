@@ -127,6 +127,64 @@ def plan_record(row):
     }
 
 
+def placement_differences(expected, actual):
+    return [
+        {"task_id": task_id, "expected": expected.get(task_id), "actual": actual.get(task_id)}
+        for task_id in sorted(expected.keys() | actual.keys())
+        if expected.get(task_id) != actual.get(task_id)
+    ]
+
+
+def expected_placements(plan):
+    return {change["task_id"]: change["after"] for change in plan["changes"] if change["after"]}
+
+
+def planning_tasks(tasks):
+    return {task["id"]: (task["duration_minutes"], task["priority"], task["due_time"]) for task in tasks}
+
+
+def fixed_intervals(events):
+    return [(event["id"], event["start_time"], event["end_time"]) for event in events]
+
+
+def review_confirmed(snapshot, plan):
+    if not plan:
+        return {"current": False, "code": "no_verified_plan"}
+    current_tasks = planning_tasks(snapshot["tasks"])
+    original_ids = {item["task_id"] for item in plan["items"]}
+    baseline_tasks = plan.get("source_tasks")
+    changed_tasks = []
+    legacy_revision_matches = True
+    if baseline_tasks is None:
+        # Stage 3 counted a placement update twice (OLD and NEW) and insert/delete once.
+        writes = sum(
+            2 if change["before"] and change["after"] else 1
+            for change in plan["changes"] if change["before"] != change["after"]
+        )
+        legacy_revision_matches = snapshot["revision"] == plan["revision"] + writes
+    else:
+        previous_tasks = planning_tasks(baseline_tasks)
+        changed_tasks = sorted(task_id for task_id in original_ids & current_tasks.keys()
+                               if previous_tasks[task_id] != current_tasks[task_id])
+
+    added = sorted(current_tasks.keys() - original_ids)
+    removed = sorted(original_ids - current_tasks.keys())
+    placements = placement_differences(expected_placements(plan), placements_by_task(snapshot["placements"]))
+    events_changed = fixed_intervals(plan["fixed_events"]) != fixed_intervals(snapshot["events"])
+    return {
+        "current": legacy_revision_matches and not any((added, removed, changed_tasks, placements, events_changed)),
+        "last_verified_plan": {
+            "id": plan["id"], "tasks": baseline_tasks, "items": plan["items"], "fixed_events": plan["fixed_events"],
+        },
+        "added_task_ids": added,
+        "removed_task_ids": removed,
+        "changed_task_ids": changed_tasks,
+        "placement_differences": placements,
+        "fixed_times_changed": events_changed,
+        "legacy_revision_matches": legacy_revision_matches,
+    }
+
+
 class PlanService:
     def __init__(self, store: PlannerStore):
         self.store = store
@@ -137,6 +195,19 @@ class PlanService:
                 "SELECT * FROM proposals WHERE day = ? ORDER BY id DESC LIMIT 1", (day.isoformat(),)
             ).fetchone()
             return plan_record(row) if row else None
+
+    @staticmethod
+    def latest_verified(connection, day: str):
+        row = connection.execute(
+            "SELECT * FROM proposals WHERE day = ? AND status = 'verified' ORDER BY id DESC LIMIT 1", (day,)
+        ).fetchone()
+        return plan_record(row) if row else None
+
+    def review_day(self, day: date):
+        with self.store.connect() as connection:
+            connection.execute("BEGIN")
+            snapshot = self.store.snapshot(connection, day.isoformat())
+            return snapshot, review_confirmed(snapshot, self.latest_verified(connection, snapshot["day"]))
 
     def prepare(self, draft: PlanInput, run_id: int | None = None):
         day = draft.day.isoformat()
@@ -152,6 +223,7 @@ class PlanService:
                 "items": [item.model_dump() for item in draft.items],
                 "changes": plan_changes(snapshot, draft.items),
                 "fixed_events": snapshot["events"],
+                "source_tasks": snapshot["tasks"],
                 "verification": None,
             }
             result = connection.execute(
@@ -220,18 +292,14 @@ class PlanService:
                 return plan
             actual = self.store.snapshot(connection, plan["day"])
             actual_intervals = placements_by_task(actual["placements"])
-            expected = {change["task_id"]: change["after"] for change in plan["changes"] if change["after"]}
-            differences = [
-                {"task_id": task_id, "expected": expected.get(task_id), "actual": actual_intervals.get(task_id)}
-                for task_id in sorted(expected.keys() | actual_intervals.keys())
-                if expected.get(task_id) != actual_intervals.get(task_id)
-            ]
+            differences = placement_differences(expected_placements(plan), actual_intervals)
             fixed_match = plan["fixed_events"] == actual["events"]
             status = "verified" if not differences and fixed_match else "mismatch"
             payload = {
                 "items": plan["items"],
                 "changes": plan["changes"],
                 "fixed_events": plan["fixed_events"],
+                "source_tasks": plan.get("source_tasks"),
                 "verification": {"fixed_events_match": fixed_match, "differences": differences},
             }
             connection.execute(

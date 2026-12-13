@@ -10,10 +10,12 @@ const runStatuses = {
   queued: "В очереди", running: "Выполняется", prepared: "Предложение готово",
   configuration_required: "Требуется настройка", failed: "Ошибка", limit: "Лимит запросов",
   incomplete: "Без предложения", interrupted: "Прервано",
+  current: "План актуален",
 };
 const logKinds = {
   model_call: "Обращение к модели", model_error: "Ошибка модели", model_note: "Ответ модели",
   tool_call: "Вызов", tool_result: "Результат",
+  scheduled_start: "Запуск по расписанию",
 };
 
 let agentDay = null;
@@ -54,13 +56,18 @@ function renderRun(run) {
   }));
 }
 
+function runOption(run) {
+  const source = run.scheduled_check_id ? "По расписанию" : "Вручную";
+  return `${runTime(run.created_at)} · ${source} · ${runStatuses[run.status]} · №${run.id}`;
+}
+
 async function viewRun(id, view, wasActive = false) {
   try {
     const run = await fetchAgent(`/api/agent/runs/${id}`);
     if (view !== runView) return;
     renderRun(run);
     const choice = agentRuns.selectedOptions[0];
-    if (choice) choice.textContent = `${runTime(run.created_at)} · ${runStatuses[run.status]} · №${run.id}`;
+    if (choice) choice.textContent = runOption(run);
     if (["queued", "running"].includes(run.status)) {
       pollTimer = setTimeout(() => void viewRun(id, view, true), 700);
     } else if (wasActive && run.status === "prepared" && run.proposal && snapshot?.day === run.day) {
@@ -86,7 +93,7 @@ async function loadRuns(day, preferredId, newRun = false) {
     setStatus(agentConfig, agentReady ? "" : "Для запуска укажите LLM_API_KEY в .env и перезапустите сервер.");
     agentHistory.hidden = !data.runs.length;
     agentRuns.replaceChildren(...data.runs.map(run => {
-      const option = label("option", `${runTime(run.created_at)} · ${runStatuses[run.status]} · №${run.id}`);
+      const option = label("option", runOption(run));
       option.value = run.id;
       return option;
     }));

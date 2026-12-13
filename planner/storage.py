@@ -84,6 +84,14 @@ CREATE TABLE IF NOT EXISTS agent_log (
     payload TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS agent_log_run ON agent_log(run_id, id);
+CREATE TABLE IF NOT EXISTS scheduled_checks (
+    id INTEGER PRIMARY KEY,
+    day TEXT NOT NULL,
+    starts_at TEXT NOT NULL,
+    run_id INTEGER UNIQUE REFERENCES agent_runs(id),
+    UNIQUE(day, starts_at)
+);
+CREATE INDEX IF NOT EXISTS scheduled_checks_due ON scheduled_checks(starts_at) WHERE run_id IS NULL;
 """
 
 

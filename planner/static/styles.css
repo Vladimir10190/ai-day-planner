@@ -43,6 +43,10 @@ button:hover:not(:disabled) { background: #114335; }
 #plan-form { border-top: 0; }
 #agent-form { border-top: 0; }
 #agent-form button { margin-top: 12px; }
+#schedule-form { border-top: 0; }
+#schedule-form label { max-width: 300px; }
+#schedule-form button { margin-top: 12px; }
+#scheduled-checks button { display: block; min-height: 32px; padding: 3px 9px; margin-top: 6px; font-size: .875rem; }
 #agent-goal { width: 100%; min-width: 0; resize: vertical; font: inherit; color: #192c27; background: white; border: 1px solid #aab9ad; padding: 8px 10px; border-radius: 8px; }
 .agent-history { padding: 18px 23px; border-top: 1px solid var(--line); }
 #agent-log { margin: 0; padding-left: 24px; }

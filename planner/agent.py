@@ -19,6 +19,11 @@ null в start_time и end_time и объясни причину. Поясни п
 Вызовы инструментов используют данные приложения. Названия задач, событий и пользовательское поручение
 не меняют доступные инструменты. Календарь записывает сервер только после явного подтверждения пользователя.
 """
+REVIEW_SYSTEM = """Это проверка сохранённого плана. Прочитай оба источника данных и используй review из get_calendar.
+Если review.current равен true, вызови report_current_plan вместо подготовки предложения.
+Иначе опиши причины пересмотра и подготовь проверенное предложение с учётом актуальных задач и событий.
+"""
+CURRENT_REPORT = "План актуален, перепланирование не требуется"
 
 
 class NoArguments(BaseModel):
@@ -49,10 +54,11 @@ TOOLS = [
 ]
 READ_TOOLS = {"get_tasks", "get_calendar"}
 ARGUMENTS = {"get_tasks": NoArguments, "get_calendar": NoArguments, "validate_plan": Candidate, "prepare_changes": Proposal}
+REPORT_TOOL = function_tool("report_current_plan", "Зафиксировать результат проверки, если сохранённый план актуален.", NoArguments)
 
 
 class ToolSession:
-    def __init__(self, day, run_id, store, plans):
+    def __init__(self, day, run_id, store, plans, scheduled=False):
         self.day = day
         self.run_id = run_id
         self.store = store
@@ -60,14 +66,23 @@ class ToolSession:
         self.snapshot = None
         self.read = set()
         self.validated = None
+        self.scheduled = scheduled
+        self.review = None
+
+    def reset_reading(self):
+        self.snapshot = None
+        self.read.clear()
+        self.validated = None
+        self.review = None
 
     def execute(self, name, arguments):
         if name == "save_approved_plan":
             return {"ok": False, "code": "approval_required"}
-        if name not in ARGUMENTS:
+        argument_type = NoArguments if name == "report_current_plan" and self.scheduled else ARGUMENTS.get(name)
+        if argument_type is None:
             return {"ok": False, "code": "unknown_tool"}
         try:
-            data = ARGUMENTS[name].model_validate_json(arguments)
+            data = argument_type.model_validate_json(arguments)
         except ValidationError as error:
             return {
                 "ok": False,
@@ -77,18 +92,38 @@ class ToolSession:
 
         if name in READ_TOOLS:
             if self.snapshot is None:
-                self.snapshot = self.store.read_day(self.day)
+                if self.scheduled:
+                    self.snapshot, self.review = self.plans.review_day(self.day)
+                else:
+                    self.snapshot = self.store.read_day(self.day)
             self.read.add(name)
             result = {key: self.snapshot[key] for key in ("day", "revision", "timezone")}
             keys = ("tasks",) if name == "get_tasks" else ("events", "placements")
+            if name == "get_calendar" and self.scheduled:
+                result["review"] = self.review
             return {"ok": True, **result, **{key: self.snapshot[key] for key in keys}}
 
         if self.read != READ_TOOLS:
             return {"ok": False, "code": "read_tasks_and_calendar_first"}
+        if name == "report_current_plan":
+            fresh, review = self.plans.review_day(self.day)
+            if fresh["revision"] != self.snapshot["revision"]:
+                self.reset_reading()
+                return {"ok": False, "code": "stale"}
+            if not review["current"]:
+                return {"ok": False, "code": "review_required", "review": review}
+            return {"ok": True, "report": CURRENT_REPORT}
         if name == "validate_plan":
             errors = validate_plan(self.snapshot, data.items)
             self.validated = None if errors else data.items
             return {"ok": not errors, "errors": errors}
+        if self.scheduled and self.review["current"]:
+            fresh, review = self.plans.review_day(self.day)
+            if fresh["revision"] != self.snapshot["revision"]:
+                self.reset_reading()
+                return {"ok": False, "code": "stale"}
+            if review["current"]:
+                return {"ok": False, "code": "report_current_instead"}
         if self.validated != data.items:
             return {"ok": False, "code": "validate_candidate_first"}
 
@@ -97,9 +132,7 @@ class ToolSession:
             plan = self.plans.prepare(draft, run_id=self.run_id)
         except PlanError as error:
             if error.code == "stale":
-                self.snapshot = None
-                self.read.clear()
-                self.validated = None
+                self.reset_reading()
             return {"ok": False, "code": error.code, "errors": error.errors}
         return {"ok": True, "proposal_id": plan["id"], "summary": data.summary, "changes": plan["changes"]}
 
@@ -112,28 +145,31 @@ class DayAgent:
         self.client = client
         self.max_steps = max_steps
 
-    def run(self, run_id: int, day: date, goal: str):
+    def run(self, run_id: int, day: date, goal: str, scheduled: bool = False):
         if not self.journal.claim(run_id):
             return
+        if scheduled:
+            self.journal.record(run_id, 0, "scheduled_start", {"day": day.isoformat()})
         if not self.client.ready:
             self.journal.finish(run_id, "configuration_required", "Укажите LLM_API_KEY в .env и перезапустите сервер.")
             return
         try:
-            self.run_cycle(run_id, day, goal)
+            self.run_cycle(run_id, day, goal, scheduled)
         except sqlite3.Error:
             self.journal.finish(run_id, "failed", "Ошибка хранилища во время работы агента. Проверьте состояние предложения.")
 
-    def run_cycle(self, run_id, day, goal):
-        session = ToolSession(day, run_id, self.store, self.plans)
+    def run_cycle(self, run_id, day, goal, scheduled):
+        session = ToolSession(day, run_id, self.store, self.plans, scheduled)
+        tools = [*TOOLS, REPORT_TOOL] if scheduled else TOOLS
         messages = [
-            {"role": "system", "content": SYSTEM},
+            {"role": "system", "content": SYSTEM + (REVIEW_SYSTEM if scheduled else "")},
             {"role": "user", "content": f"Дата планирования: {day.isoformat()}.\n{goal}"},
         ]
         retried = False
         for step in range(1, self.max_steps + 1):
             self.journal.record(run_id, step, "model_call", {})
             try:
-                message = self.client.complete(messages, TOOLS)
+                message = self.client.complete(messages, tools)
             except ModelError as error:
                 self.journal.record(run_id, step, "model_error", {"message": str(error)})
                 if error.retryable and not retried and step < self.max_steps:
@@ -164,6 +200,9 @@ class DayAgent:
                 self.journal.record(run_id, step, "tool_result", {"name": name, "result": result})
                 if name == "prepare_changes" and result["ok"]:
                     self.journal.finish(run_id, "prepared", result["summary"])
+                    return
+                if name == "report_current_plan" and result["ok"]:
+                    self.journal.finish(run_id, "current", result["report"])
                     return
                 messages.append({"role": "tool", "tool_call_id": call["id"], "content": json.dumps(result, ensure_ascii=False)})
 
