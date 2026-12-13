@@ -41,6 +41,14 @@ button:hover:not(:disabled) { background: #114335; }
 .status.error:not(:empty) { color: #9a3826; }
 .plan-panel { margin-top: 20px; }
 #plan-form { border-top: 0; }
+#agent-form { border-top: 0; }
+#agent-form button { margin-top: 12px; }
+#agent-goal { width: 100%; min-width: 0; resize: vertical; font: inherit; color: #192c27; background: white; border: 1px solid #aab9ad; padding: 8px 10px; border-radius: 8px; }
+.agent-history { padding: 18px 23px; border-top: 1px solid var(--line); }
+#agent-log { margin: 0; padding-left: 24px; }
+#agent-log li { padding: 7px 0; }
+#agent-log summary { cursor: pointer; }
+#agent-log pre { font-size: .8rem; white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0 0; }
 #plan-fields { display: block; }
 .draft-rows { display: grid; gap: 13px; margin-bottom: 15px; }
 .draft-row { display: grid; grid-template-columns: minmax(0, 1.5fr) 7rem 7rem minmax(0, 2fr); gap: 10px; align-items: end; }

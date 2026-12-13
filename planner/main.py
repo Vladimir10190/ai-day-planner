@@ -4,19 +4,26 @@ import os
 from pathlib import Path
 from typing import Annotated, Literal
 
-from fastapi import FastAPI, Request
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, StringConstraints
 
+from planner.agent import DayAgent
+from planner.config import Settings
+from planner.journal import RunJournal
+from planner.llm import ChatClient
 from planner.plans import ClockTime, PlanError, PlanInput, PlanService
 from planner.storage import PlannerStore
 
 
 PROJECT_DIR = Path(__file__).resolve().parent.parent
 STATIC_DIR = PROJECT_DIR / "planner" / "static"
-store = PlannerStore(Path(os.getenv("PLANNER_DB_PATH", str(PROJECT_DIR / "data" / "planner.sqlite3"))))
+settings = Settings.from_env(PROJECT_DIR / ".env")
+store = PlannerStore(Path(os.getenv("PLANNER_DB_PATH", str(PROJECT_DIR / "data" / "planner.sqlite3"))), settings.app_timezone)
 plans = PlanService(store)
+journal = RunJournal(store)
+agent = DayAgent(store, plans, journal, ChatClient(settings), settings.llm_max_steps)
 
 
 class TaskInput(BaseModel):
@@ -27,9 +34,15 @@ class TaskInput(BaseModel):
     due_time: ClockTime
 
 
+class RunInput(BaseModel):
+    day: date
+    goal: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)]
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     store.initialize()
+    journal.recover()
     yield
 
 
@@ -66,9 +79,29 @@ def prepare_plan(draft: PlanInput):
 
 @app.post("/api/plans/{plan_id}/confirm")
 def confirm_plan(plan_id: int):
-    return plans.confirm(plan_id)
+    return agent.save_approved_plan(plan_id)
 
 
 @app.post("/api/plans/{plan_id}/reject")
 def reject_plan(plan_id: int):
     return plans.reject(plan_id)
+
+
+@app.get("/api/agent/runs")
+def list_runs(day: date):
+    return {"runs": journal.list_for_day(day), "ready": agent.client.ready}
+
+
+@app.post("/api/agent/runs", status_code=202)
+def start_run(run: RunInput, background_tasks: BackgroundTasks):
+    run_id = journal.create(run.day, run.goal)
+    background_tasks.add_task(agent.run, run_id, run.day, run.goal)
+    return {"id": run_id}
+
+
+@app.get("/api/agent/runs/{run_id}")
+def read_run(run_id: int):
+    result = journal.get(run_id)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Запуск не найден.")
+    return result

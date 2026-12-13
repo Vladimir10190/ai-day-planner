@@ -6,6 +6,7 @@
   <title>План дня</title>
   <link rel="stylesheet" href="/static/styles.css">
   <script src="/static/app.js" defer></script>
+  <script src="/static/agent.js" defer></script>
 </head>
 <body>
   <main>
@@ -49,12 +50,27 @@
       <section aria-labelledby="calendar-heading">
         <header class="panel-header">
           <h2 id="calendar-heading">Календарь</h2>
-          <p>09:00–18:00 · московское время</p>
+          <p id="work-hours">09:00–18:00 · московское время</p>
         </header>
         <ul id="events" class="event-list" aria-label="Занятые интервалы выбранного дня"></ul>
       </section>
     </div>
     <p id="page-status" class="status" role="status"></p>
+    <section class="plan-panel" aria-labelledby="agent-heading">
+      <header class="panel-header"><h2 id="agent-heading">Поручение агенту</h2></header>
+      <form id="agent-form">
+        <label>Поручение
+          <textarea id="agent-goal" rows="3" maxlength="4000" required>Разбери задачи на выбранную дату и проверь календарь. Предложи план дня с учётом длительности, приоритетов и сроков. Фиксированные события не переноси. Если всё не помещается, объясни проблему и предложи решение. До моего подтверждения календарь не изменяй.</textarea>
+        </label>
+        <button type="submit" disabled>Запустить агента</button>
+        <p id="agent-config" class="status" role="status"></p>
+      </form>
+      <div class="agent-history" id="agent-history" hidden>
+        <label>История запусков <select id="agent-runs"></select></label>
+        <p id="agent-state" class="status" role="status"></p>
+        <ol id="agent-log"></ol>
+      </div>
+    </section>
     <section class="plan-panel" aria-labelledby="plan-heading">
       <header class="panel-header">
         <h2 id="plan-heading">План и подтверждение</h2>

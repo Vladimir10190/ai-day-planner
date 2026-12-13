@@ -95,6 +95,8 @@ function renderProposal(plan) {
 function renderDay(data) {
   snapshot = data;
   dayInput.value = data.day;
+  const zone = data.timezone === "Europe/Moscow" ? "московское время" : data.timezone;
+  document.querySelector("#work-hours").textContent = `09:00–18:00 · ${zone}`;
   const slots = new Map(data.placements.map(slot => [slot.task_id, slot]));
   const titles = new Map(data.tasks.map(task => [task.id, task.title]));
   taskList.replaceChildren(...data.tasks.map(task => {
@@ -134,10 +136,12 @@ function renderDay(data) {
   }));
   if (!data.tasks.length) draftRows.append(label("p", "Добавьте задачу, чтобы подготовить план.", "meta"));
   renderProposal(data.proposal);
+  document.dispatchEvent(new CustomEvent("planner-day", { detail: data.day }));
 }
 
 async function loadDay(day = "") {
   snapshot = null;
+  document.dispatchEvent(new CustomEvent("planner-day-loading"));
   renderProposal(null);
   draftRows.replaceChildren();
   setBusy(true);
@@ -279,4 +283,4 @@ async function decide(action) {
 
 confirmButton.addEventListener("click", () => void decide("confirm"));
 rejectButton.addEventListener("click", () => void decide("reject"));
-void loadDay();
+document.addEventListener("DOMContentLoaded", () => void loadDay());

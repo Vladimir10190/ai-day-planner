@@ -62,6 +62,28 @@ CREATE TABLE IF NOT EXISTS proposals (
     payload TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS proposals_day ON proposals(day, id);
+CREATE TABLE IF NOT EXISTS agent_runs (
+    id INTEGER PRIMARY KEY,
+    day TEXT NOT NULL,
+    goal TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'queued',
+    steps INTEGER NOT NULL DEFAULT 0,
+    message TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    started_at TEXT,
+    finished_at TEXT,
+    proposal_id INTEGER UNIQUE REFERENCES proposals(id)
+);
+CREATE INDEX IF NOT EXISTS agent_runs_day ON agent_runs(day, id);
+CREATE TABLE IF NOT EXISTS agent_log (
+    id INTEGER PRIMARY KEY,
+    run_id INTEGER NOT NULL REFERENCES agent_runs(id),
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    step INTEGER NOT NULL,
+    kind TEXT NOT NULL,
+    payload TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS agent_log_run ON agent_log(run_id, id);
 """
 
 
@@ -83,8 +105,9 @@ def revision_triggers():
 
 
 class PlannerStore:
-    def __init__(self, path: Path):
+    def __init__(self, path: Path, timezone: str = TIMEZONE):
         self.path = path
+        self.timezone = timezone
 
     @contextmanager
     def connect(self):
@@ -104,7 +127,7 @@ class PlannerStore:
             if seeded:
                 return
 
-            today = datetime.now(ZoneInfo(TIMEZONE)).date()
+            today = datetime.now(ZoneInfo(self.timezone)).date()
             demo_day = max(DEMO_DATE, today + timedelta(days=1)).isoformat()
             connection.executemany(
                 "INSERT INTO tasks (day, title, duration_minutes, priority, due_time) VALUES (?, ?, ?, ?, ?)",
@@ -139,7 +162,7 @@ class PlannerStore:
         )
         return {
             "day": day,
-            "timezone": TIMEZONE,
+            "timezone": self.timezone,
             "revision": revision["revision"] if revision else 0,
             "tasks": [dict(row) for row in tasks],
             "events": [dict(row) for row in events],

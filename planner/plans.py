@@ -138,7 +138,7 @@ class PlanService:
             ).fetchone()
             return plan_record(row) if row else None
 
-    def prepare(self, draft: PlanInput):
+    def prepare(self, draft: PlanInput, run_id: int | None = None):
         day = draft.day.isoformat()
         with self.store.connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
@@ -158,6 +158,8 @@ class PlanService:
                 "INSERT INTO proposals (day, revision, status, payload) VALUES (?, ?, 'pending', ?)",
                 (day, draft.revision, json.dumps(payload, ensure_ascii=False)),
             )
+            if run_id is not None:
+                connection.execute("UPDATE agent_runs SET proposal_id = ? WHERE id = ?", (result.lastrowid, run_id))
             return self.get(connection, result.lastrowid)
 
     def reject(self, plan_id: int):
