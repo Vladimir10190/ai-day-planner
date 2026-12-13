@@ -55,6 +55,28 @@
       </section>
     </div>
     <p id="page-status" class="status" role="status"></p>
+    <section class="plan-panel" aria-labelledby="plan-heading">
+      <header class="panel-header">
+        <h2 id="plan-heading">План и подтверждение</h2>
+        <p>Заполните интервалы вручную. Для задачи без интервала или переноса укажите причину.</p>
+      </header>
+      <form id="plan-form">
+        <fieldset id="plan-fields" disabled>
+          <div id="draft-rows" class="draft-rows"></div>
+          <button type="submit">Проверить и подготовить</button>
+        </fieldset>
+        <p id="plan-status" class="status" role="status"></p>
+      </form>
+      <div id="proposal" class="proposal" hidden>
+        <h3>Последнее предложение</h3>
+        <ul id="changes" aria-label="Изменения расписания"></ul>
+        <p id="decision-status" class="status" role="status"></p>
+        <div class="decision-actions">
+          <button id="confirm-plan" type="button">Подтвердить</button>
+          <button id="reject-plan" class="secondary" type="button">Отклонить</button>
+        </div>
+      </div>
+    </section>
   </main>
 </body>
 </html>

@@ -42,7 +42,44 @@ CREATE TABLE IF NOT EXISTS calendar_events (
 );
 CREATE INDEX IF NOT EXISTS tasks_day ON tasks(day);
 CREATE INDEX IF NOT EXISTS calendar_events_day ON calendar_events(day);
+CREATE UNIQUE INDEX IF NOT EXISTS task_id_day ON tasks(id, day);
+CREATE TABLE IF NOT EXISTS placements (
+    task_id INTEGER PRIMARY KEY,
+    day TEXT NOT NULL,
+    start_time TEXT NOT NULL,
+    end_time TEXT NOT NULL CHECK (end_time > start_time),
+    FOREIGN KEY (task_id, day) REFERENCES tasks(id, day) ON DELETE CASCADE ON UPDATE CASCADE
+);
+CREATE TABLE IF NOT EXISTS day_revisions (
+    day TEXT PRIMARY KEY,
+    revision INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS proposals (
+    id INTEGER PRIMARY KEY,
+    day TEXT NOT NULL,
+    revision INTEGER NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('pending', 'rejected', 'stale', 'applied', 'verified', 'mismatch')),
+    payload TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS proposals_day ON proposals(day, id);
 """
+
+
+def revision_triggers():
+    triggers = []
+    for table in ("tasks", "calendar_events", "placements"):
+        for operation, rows in (("INSERT", ("NEW",)), ("DELETE", ("OLD",)), ("UPDATE", ("OLD", "NEW"))):
+            statements = []
+            for row in rows:
+                statements.append(f"""
+                    INSERT INTO day_revisions (day, revision) VALUES ({row}.day, 1)
+                    ON CONFLICT(day) DO UPDATE SET revision = revision + 1;
+                """)
+            triggers.append(f"""
+                CREATE TRIGGER IF NOT EXISTS {table}_revision_{operation.lower()}
+                AFTER {operation} ON {table} BEGIN {''.join(statements)} END;
+            """)
+    return "\n".join(triggers)
 
 
 class PlannerStore:
@@ -51,14 +88,15 @@ class PlannerStore:
 
     @contextmanager
     def connect(self):
-        with closing(sqlite3.connect(self.path)) as connection, connection:
+        with closing(sqlite3.connect(self.path, timeout=10)) as connection, connection:
             connection.row_factory = sqlite3.Row
+            connection.execute("PRAGMA foreign_keys = ON")
             yield connection
 
     def initialize(self):
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self.connect() as connection:
-            connection.executescript(SCHEMA)
+            connection.executescript(SCHEMA + revision_triggers())
             connection.execute("BEGIN IMMEDIATE")
             seeded = connection.execute(
                 "SELECT 1 FROM settings WHERE name = 'demo_date'"
@@ -84,21 +122,28 @@ class PlannerStore:
             day_key = day.isoformat() if day else connection.execute(
                 "SELECT value FROM settings WHERE name = 'demo_date'"
             ).fetchone()["value"]
-            tasks = connection.execute(
-                "SELECT id, title, duration_minutes, priority, due_time FROM tasks "
-                "WHERE day = ? ORDER BY due_time, id",
-                (day_key,),
-            ).fetchall()
-            events = connection.execute(
-                "SELECT id, title, start_time, end_time FROM calendar_events "
-                "WHERE day = ? ORDER BY start_time, id",
-                (day_key,),
-            ).fetchall()
+            return self.snapshot(connection, day_key)
+
+    def snapshot(self, connection, day: str):
+        revision = connection.execute("SELECT revision FROM day_revisions WHERE day = ?", (day,)).fetchone()
+        tasks = connection.execute(
+            "SELECT id, title, duration_minutes, priority, due_time FROM tasks WHERE day = ? ORDER BY due_time, id",
+            (day,),
+        )
+        events = connection.execute(
+            "SELECT id, title, start_time, end_time FROM calendar_events WHERE day = ? ORDER BY start_time, id",
+            (day,),
+        )
+        placements = connection.execute(
+            "SELECT task_id, start_time, end_time FROM placements WHERE day = ? ORDER BY task_id", (day,),
+        )
         return {
-            "day": day_key,
+            "day": day,
             "timezone": TIMEZONE,
-            "tasks": [dict(task) for task in tasks],
-            "events": [dict(event) for event in events],
+            "revision": revision["revision"] if revision else 0,
+            "tasks": [dict(row) for row in tasks],
+            "events": [dict(row) for row in events],
+            "placements": [dict(row) for row in placements],
         }
 
     def add_task(self, day: date, title: str, duration_minutes: int, priority: str, due_time: str):
