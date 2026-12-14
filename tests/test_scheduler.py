@@ -90,7 +90,7 @@ class ScheduledCheckTests(unittest.TestCase):
             tool_response(("get_tasks", {}), ("get_calendar", {})),
             tool_response(("report_current_plan", {})),
             tool_response(("validate_plan", {"items": revised_items})),
-            tool_response(("prepare_changes", {"items": revised_items, "summary": "Добавлена срочная задача"})),
+            tool_response(("prepare_changes", {"summary": "Добавлена срочная задача"})),
         ])
         run = self.run_due(scheduler)
         self.assertEqual(run["status"], "prepared")

@@ -64,7 +64,7 @@ class DemoClient:
             return self.response(messages, ("validate_plan", {"items": items}))
         if last_tool == "validate_plan":
             if results[last_tool]["ok"]:
-                return self.response(messages, ("prepare_changes", {"items": items, "summary": summary}))
+                return self.response(messages, ("prepare_changes", {"summary": summary}))
             validations = sum(name == "validate_plan" for name in call_names.values())
             if validations > 1:
                 raise ModelError("Учебные интервалы конфликтуют с текущими данными. Запустите демонстрацию с чистой базой.")

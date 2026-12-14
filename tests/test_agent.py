@@ -72,7 +72,7 @@ class AgentTests(unittest.TestCase):
             tool_response(("get_tasks", {}), ("get_calendar", {})),
             tool_response(("validate_plan", {"items": invalid})),
             tool_response(("validate_plan", {"items": items})),
-            tool_response(("prepare_changes", {"items": items, "summary": "Можно разместить четыре задачи."})),
+            tool_response(("prepare_changes", {"summary": "Можно разместить четыре задачи."})),
         ])
         agent, run = self.run_agent(client)
         self.assertEqual((run["status"], run["steps"]), ("prepared", 4))
@@ -81,6 +81,9 @@ class AgentTests(unittest.TestCase):
         self.assertIn(urgent, [task["id"] for task in task_result["tasks"]])
         self.assertEqual(client.requests[2][-1]["tool_call_id"], "call-validate_plan")
         self.assertEqual(json.loads(client.requests[2][-1]["content"])["errors"][0]["code"], "outside_working_hours")
+        stored_items = {item["task_id"]: item for item in run["proposal"]["items"]}
+        self.assertEqual(stored_items[self.ids[0]]["start_time"], "09:00")
+        self.assertEqual(stored_items[urgent]["reason"], items[-1]["reason"])
         self.assertEqual(self.store.read_day(self.day)["placements"], [])
 
         reloaded = RunJournal(PlannerStore(self.store.path)).get(run["id"])
@@ -94,7 +97,7 @@ class AgentTests(unittest.TestCase):
 
     def test_guards_tools_and_keeps_partial_result_at_limit(self):
         client = ScriptedClient([
-            tool_response(("save_approved_plan", {"plan_id": 1}), ("prepare_changes", {"items": [], "summary": "Готово"})),
+            tool_response(("save_approved_plan", {"plan_id": 1}), ("prepare_changes", {"summary": "Готово"})),
             tool_response(("get_tasks", {}), ("get_calendar", {})),
         ])
         _, run = self.run_agent(client, max_steps=2)
@@ -137,7 +140,7 @@ class AgentTests(unittest.TestCase):
         client = ScriptedClient([
             tool_response(("get_tasks", {}), ("get_calendar", {})),
             tool_response(("validate_plan", {"items": self.items})),
-            tool_response(("prepare_changes", {"items": self.items, "summary": "Первый вариант"})),
+            tool_response(("prepare_changes", {"summary": "Первый вариант"})),
             tool_response(("get_tasks", {}), ("get_calendar", {})),
         ])
         complete = client.complete
